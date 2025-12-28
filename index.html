@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fun! ランダムセレクター</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap');
+
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background-color: #f0f4f8;
+            overflow-x: hidden;
+        }
+
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        /* ルーレットのポインター */
+        .pointer {
+            position: absolute;
+            top: -15px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0; 
+            height: 0; 
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 30px solid #ef4444; /* red-500 */
+            z-index: 10;
+            filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
+        }
+
+        /* アニメーション用クラス */
+        .bounce-enter {
+            animation: bounceIn 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+        }
+
+        @keyframes bounceIn {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.05); opacity: 1; }
+            70% { transform: scale(0.9); }
+            100% { transform: scale(1); }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 結果表示モーダル */
+        .result-modal {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+        }
+
+        /* 大画面モード時のスタイル調整 */
+        body.fullscreen-mode .sidebar {
+            display: none;
+        }
+        body.fullscreen-mode .main-content {
+            width: 100%;
+            height: 100vh;
+        }
+        body.fullscreen-mode .fullscreen-trigger {
+            opacity: 0.3;
+        }
+        body.fullscreen-mode .fullscreen-trigger:hover {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="text-slate-700 h-screen flex flex-col md:flex-row">
+
+    <!-- サイドバー (設定エリア) -->
+    <div class="sidebar w-full md:w-1/3 lg:w-1/4 bg-white border-r border-slate-200 p-6 flex flex-col h-[40vh] md:h-full overflow-y-auto shadow-lg z-20">
+        <h1 class="text-2xl font-extrabold text-indigo-600 mb-6 flex items-center gap-2">
+            <i class="fa-solid fa-dice"></i> ランダムセレクター
+        </h1>
+
+        <!-- 参加者入力 -->
+        <div class="mb-6 flex-grow">
+            <label class="block text-sm font-bold mb-2 text-slate-600">参加者リスト (改行区切り)</label>
+            <textarea id="nameInput" class="w-full h-40 md:h-64 p-3 border-2 border-slate-200 rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition resize-none text-sm" placeholder="名前1&#13;&#10;名前2&#13;&#10;名前3...">佐藤&#13;&#10;鈴木&#13;&#10;高橋&#13;&#10;田中&#13;&#10;伊藤&#13;&#10;渡辺</textarea>
+            <div class="flex justify-between mt-2 text-xs text-slate-400">
+                <span id="countDisplay">6人</span>
+                <button onclick="clearInput()" class="text-red-400 hover:text-red-600 transition">クリア</button>
+            </div>
+        </div>
+
+        <!-- 共通設定 -->
+        <div class="mb-6 bg-slate-50 p-4 rounded-xl">
+            <h3 class="font-bold text-sm mb-3 text-slate-500">オプション</h3>
+            <label class="flex items-center gap-2 cursor-pointer mb-2">
+                <input type="checkbox" id="excludeHistory" class="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500">
+                <span class="text-sm">選ばれた人を除外 (履歴考慮)</span>
+            </label>
+        </div>
+
+        <!-- 履歴エリア -->
+        <div class="mt-auto border-t pt-4">
+            <div class="flex justify-between items-center mb-2">
+                <h3 class="font-bold text-sm text-slate-500">当選履歴</h3>
+                <button onclick="resetHistory()" class="text-xs bg-slate-200 hover:bg-slate-300 px-2 py-1 rounded transition">リセット</button>
+            </div>
+            <div id="historyList" class="flex flex-wrap gap-2 text-xs max-h-24 overflow-y-auto">
+                <span class="text-slate-400 italic">まだ履歴はありません</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- メインコンテンツ -->
+    <div class="main-content w-full md:w-2/3 lg:w-3/4 relative bg-slate-100 flex flex-col overflow-hidden transition-all duration-300">
+        
+        <!-- モード切替タブ -->
+        <div class="absolute top-4 left-1/2 transform -translate-x-1/2 bg-white/90 backdrop-blur rounded-full p-1 shadow-md z-10 flex gap-1">
+            <button onclick="switchMode('roulette')" id="tabRoulette" class="px-6 py-2 rounded-full text-sm font-bold transition-all bg-indigo-600 text-white shadow-md">
+                <i class="fa-solid fa-bullseye mr-1"></i> ルーレット
+            </button>
+            <button onclick="switchMode('group')" id="tabGroup" class="px-6 py-2 rounded-full text-sm font-bold transition-all text-slate-500 hover:bg-slate-100">
+                <i class="fa-solid fa-users mr-1"></i> グループ分け
+            </button>
+        </div>
+
+        <!-- 大画面モードトグル -->
+        <button onclick="toggleFullScreen()" class="fullscreen-trigger absolute top-4 right-4 bg-white p-3 rounded-full shadow-md text-slate-600 hover:text-indigo-600 transition z-20" title="大画面モード切替">
+            <i class="fa-solid fa-expand"></i>
+        </button>
+
+        <!-- コンテンツエリア: ルーレット -->
+        <div id="rouletteView" class="flex-grow flex flex-col items-center justify-center p-4">
+            <div class="relative mb-8 mt-12 scale-90 md:scale-100 transition-transform">
+                <div class="pointer"></div>
+                <canvas id="rouletteCanvas" width="500" height="500" class="max-w-[80vw] max-h-[50vh] drop-shadow-2xl rounded-full"></canvas>
+            </div>
+            
+            <button id="spinBtn" onclick="spinRoulette()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-2xl font-bold py-4 px-12 rounded-full shadow-lg transform hover:scale-105 active:scale-95 transition-all flex items-center gap-3">
+                <i class="fa-solid fa-play"></i> START!
+            </button>
+            <p id="rouletteMessage" class="mt-4 text-slate-500 font-bold h-6"></p>
+        </div>
+
+        <!-- コンテンツエリア: グループ分け -->
+        <div id="groupView" class="flex-grow flex flex-col p-8 hidden overflow-hidden">
+            <div class="mt-16 mb-6 flex flex-col items-center justify-center gap-4">
+                <div class="flex items-center gap-4 bg-white p-4 rounded-xl shadow-sm">
+                    <span class="font-bold text-slate-600">グループ数:</span>
+                    <div class="flex items-center gap-2">
+                        <button onclick="changeGroupCount(-1)" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition"><i class="fa-solid fa-minus"></i></button>
+                        <span id="groupCountDisplay" class="text-xl font-bold w-8 text-center">2</span>
+                        <button onclick="changeGroupCount(1)" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition"><i class="fa-solid fa-plus"></i></button>
+                    </div>
+                </div>
+                <button onclick="generateGroups()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transform hover:scale-105 active:scale-95 transition-all">
+                    <i class="fa-solid fa-bolt"></i> 分ける！
+                </button>
+            </div>
+
+            <div id="groupResult" class="flex-grow overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-4 px-2">
+                <!-- グループ結果がここに表示されます -->
+                <div class="flex items-center justify-center h-full w-full col-span-full text-slate-400">
+                    <p>メンバーを入力して「分ける！」ボタンを押してください</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 結果モーダル -->
+    <div id="winnerModal" class="fixed inset-0 z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300">
+        <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" onclick="closeModal()"></div>
+        <div class="result-modal relative p-8 md:p-12 rounded-3xl shadow-2xl text-center transform scale-90 transition-transform duration-300 max-w-lg w-[90%] border-4 border-indigo-100">
+            <h2 class="text-2xl font-bold text-slate-400 mb-2">Winner!</h2>
+            <div id="winnerText" class="text-5xl md:text-6xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-pink-500 py-4 break-words">
+                名前
+            </div>
+            <button onclick="closeModal()" class="mt-8 bg-slate-800 text-white py-3 px-8 rounded-full font-bold hover:bg-slate-700 transition">
+                OK
+            </button>
+            <!-- 装飾 -->
+            <div class="absolute -top-4 -right-4 text-4xl text-yellow-400 animate-bounce"><i class="fa-solid fa-crown"></i></div>
+        </div>
+    </div>
+
+    <!-- キャンバスによる紙吹雪用 -->
+    <canvas id="confettiCanvas" class="fixed inset-0 pointer-events-none z-[60]"></canvas>
+
+    <script>
+        /* * コアロジック & 状態管理 
+         */
+        const state = {
+            names: [],
+            history: [],
+            mode: 'roulette', // 'roulette' or 'group'
+            groupCount: 2,
+            isSpinning: false,
+            currentRotation: 0,
+            isFullScreen: false
+        };
+
+        const colors = [
+            '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8',
+            '#F7DC6F', '#BB8FCE', '#F1948A', '#82E0AA', '#85C1E9'
+        ];
+
+        // DOM Elements
+        const els = {
+            input: document.getElementById('nameInput'),
+            count: document.getElementById('countDisplay'),
+            canvas: document.getElementById('rouletteCanvas'),
+            spinBtn: document.getElementById('spinBtn'),
+            historyList: document.getElementById('historyList'),
+            excludeHistory: document.getElementById('excludeHistory'),
+            modal: document.getElementById('winnerModal'),
+            winnerText: document.getElementById('winnerText'),
+            groupResult: document.getElementById('groupResult'),
+            groupCountDisplay: document.getElementById('groupCountDisplay'),
+            rouletteMessage: document.getElementById('rouletteMessage'),
+            confetti: document.getElementById('confettiCanvas')
+        };
+
+        const ctx = els.canvas.getContext('2d');
+
+        /* * 初期化 & イベントリスナー
+         */
+        window.addEventListener('load', () => {
+            updateNames();
+            drawRoulette();
+            setupConfetti();
+        });
+
+        els.input.addEventListener('input', () => {
+            updateNames();
+            drawRoulette();
+        });
+
+        /* * 名前リスト管理
+         */
+        function updateNames() {
+            const raw = els.input.value;
+            // 空行を除去して配列化
+            state.names = raw.split(/\n/).map(n => n.trim()).filter(n => n !== "");
+            els.count.textContent = `${state.names.length}人`;
+            
+            // ルーレットモードで回転中でなければ再描画
+            if (!state.isSpinning && state.mode === 'roulette') {
+                drawRoulette();
+            }
+        }
+
+        function clearInput() {
+            if(confirm('リストをクリアしますか？')) {
+                els.input.value = '';
+                updateNames();
+            }
+        }
+
+        /* * ルーレットロジック
+         */
+        function getActiveCandidates() {
+            if (els.excludeHistory.checked) {
+                return state.names.filter(n => !state.history.includes(n));
+            }
+            return state.names;
+        }
+
+        function drawRoulette() {
+            const candidates = getActiveCandidates();
+            const width = els.canvas.width;
+            const height = els.canvas.height;
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const radius = width / 2 - 10;
+
+            ctx.clearRect(0, 0, width, height);
+
+            if (candidates.length === 0) {
+                // 空の状態
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fill();
+                ctx.font = 'bold 30px sans-serif';
+                ctx.fillStyle = '#94a3b8';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(state.names.length > 0 ? '全員当選済み' : '名前を入力', centerX, centerY);
+                return;
+            }
+
+            const step = 2 * Math.PI / candidates.length;
+            let startAngle = state.currentRotation;
+
+            candidates.forEach((name, i) => {
+                const endAngle = startAngle + step;
+                
+                // セグメント描画
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.fill();
+                ctx.stroke(); // 境界線
+
+                // テキスト描画
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(startAngle + step / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#fff";
+                ctx.font = candidates.length > 10 ? "bold 16px sans-serif" : "bold 24px sans-serif";
+                ctx.shadowColor = "rgba(0,0,0,0.2)";
+                ctx.shadowBlur = 4;
+                ctx.fillText(name.length > 10 ? name.substring(0,9)+'...' : name, radius - 20, 5);
+                ctx.restore();
+
+                startAngle = endAngle;
+            });
+            
+            // 外枠
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = '#fff';
+            ctx.stroke();
+            
+            // 中心円
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 30, 0, 2 * Math.PI);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+        }
+
+        function spinRoulette() {
+            const candidates = getActiveCandidates();
+            if (candidates.length === 0) {
+                alert('候補者がいません。名前を入力するか、履歴リセットを行ってください。');
+                return;
+            }
+            if (state.isSpinning) return;
+
+            state.isSpinning = true;
+            els.spinBtn.disabled = true;
+            els.spinBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            els.rouletteMessage.textContent = "抽選中...";
+
+            // 回転アニメーション設定
+            // 最低5回転(10PI) + ランダムな角度
+            const spinAngle = (10 * Math.PI) + (Math.random() * 2 * Math.PI); 
+            const duration = 4000; // ms
+            const startRotation = state.currentRotation;
+            let startTime = null;
+
+            function animate(timestamp) {
+                if (!startTime) startTime = timestamp;
+                const progress = timestamp - startTime;
+                
+                // Ease-out Cubic
+                const ease = 1 - Math.pow(1 - Math.min(progress / duration, 1), 3);
+                
+                state.currentRotation = startRotation + (spinAngle * ease);
+                drawRoulette(); // 現在の角度で描画
+
+                if (progress < duration) {
+                    requestAnimationFrame(animate);
+                } else {
+                    finishSpin(candidates);
+                }
+            }
+            requestAnimationFrame(animate);
+        }
+
+        function finishSpin(candidates) {
+            state.isSpinning = false;
+            els.spinBtn.disabled = false;
+            els.spinBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            els.rouletteMessage.textContent = "";
+
+            // 当選判定
+            // 270度(-90度)の位置にあるものが矢印の下 (Canvasの0度は3時方向)
+            // 現在の回転角度を正規化
+            const normalizedRotation = state.currentRotation % (2 * Math.PI);
+            
+            // 矢印の位置(270deg = 1.5PI)から、現在の回転分を引いて、どのセグメントにいるか計算
+            // 補正: canvas描画は時計回り。
+            let pointerAngle = (1.5 * Math.PI - normalizedRotation);
+            // 正の値にする
+            while (pointerAngle < 0) pointerAngle += 2 * Math.PI;
+            while (pointerAngle >= 2 * Math.PI) pointerAngle -= 2 * Math.PI;
+
+            const step = 2 * Math.PI / candidates.length;
+            const index = Math.floor(pointerAngle / step);
+            const winner = candidates[index];
+
+            showWinner(winner);
+        }
+
+        /* * 結果表示 & 履歴
+         */
+        function showWinner(name) {
+            els.winnerText.textContent = name;
+            els.modal.classList.remove('hidden');
+            // アニメーション用クラス適用
+            setTimeout(() => els.modal.classList.remove('opacity-0'), 10);
+            
+            addHistory(name);
+            fireConfetti();
+        }
+
+        function closeModal() {
+            els.modal.classList.add('opacity-0');
+            setTimeout(() => els.modal.classList.add('hidden'), 300);
+            drawRoulette(); // 履歴除外設定の場合、盤面更新のため
+        }
+
+        function addHistory(name) {
+            state.history.push(name);
+            renderHistory();
+        }
+
+        function renderHistory() {
+            if (state.history.length === 0) {
+                els.historyList.innerHTML = '<span class="text-slate-400 italic">まだ履歴はありません</span>';
+                return;
+            }
+            els.historyList.innerHTML = state.history.map(name => 
+                `<span class="bg-indigo-100 text-indigo-700 px-2 py-1 rounded-md border border-indigo-200 fade-in">${name}</span>`
+            ).join('');
+        }
+
+        function resetHistory() {
+            state.history = [];
+            renderHistory();
+            drawRoulette();
+        }
+
+        /* * グループ分けロジック
+         */
+        function changeGroupCount(delta) {
+            let newCount = state.groupCount + delta;
+            if (newCount < 2) newCount = 2;
+            if (newCount > 8) newCount = 8;
+            state.groupCount = newCount;
+            els.groupCountDisplay.textContent = newCount;
+        }
+
+        function generateGroups() {
+            const names = [...state.names];
+            if (names.length === 0) {
+                alert('参加者を入力してください');
+                return;
+            }
+
+            // シャッフル (Fisher-Yates)
+            for (let i = names.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [names[i], names[j]] = [names[j], names[i]];
+            }
+
+            // 分配
+            const groups = Array.from({ length: state.groupCount }, () => []);
+            names.forEach((name, index) => {
+                groups[index % state.groupCount].push(name);
+            });
+
+            // 描画
+            renderGroups(groups);
+            
+            // 少しだけ紙吹雪
+            fireConfetti({ particleCount: 50, spread: 50, origin: { y: 0.6 } });
+        }
+
+        function renderGroups(groups) {
+            els.groupResult.innerHTML = groups.map((group, i) => `
+                <div class="bg-white rounded-xl shadow-md p-4 border-t-4 border-${getColorName(i)}-400 fade-in" style="animation-delay: ${i*0.1}s">
+                    <h3 class="font-bold text-lg mb-2 text-slate-700 flex justify-between">
+                        グループ ${String.fromCharCode(65 + i)}
+                        <span class="text-xs bg-slate-100 px-2 py-1 rounded text-slate-500">${group.length}人</span>
+                    </h3>
+                    <ul class="text-sm text-slate-600 space-y-1">
+                        ${group.map(n => `<li class="border-b border-slate-100 last:border-0 py-1"><i class="fa-solid fa-user text-[10px] text-slate-300 mr-2"></i>${n}</li>`).join('')}
+                    </ul>
+                </div>
+            `).join('');
+        }
+
+        // Tailwindの色名を簡易的にマッピング
+        function getColorName(index) {
+            const colors = ['red', 'blue', 'green', 'yellow', 'purple', 'pink', 'indigo', 'orange'];
+            return colors[index % colors.length];
+        }
+
+        /* * UI制御
+         */
+        function switchMode(mode) {
+            state.mode = mode;
+            if (mode === 'roulette') {
+                document.getElementById('rouletteView').classList.remove('hidden');
+                document.getElementById('groupView').classList.add('hidden');
+                document.getElementById('tabRoulette').classList.add('bg-indigo-600', 'text-white', 'shadow-md');
+                document.getElementById('tabRoulette').classList.remove('text-slate-500', 'hover:bg-slate-100');
+                document.getElementById('tabGroup').classList.remove('bg-indigo-600', 'text-white', 'shadow-md');
+                document.getElementById('tabGroup').classList.add('text-slate-500', 'hover:bg-slate-100');
+                drawRoulette();
+            } else {
+                document.getElementById('rouletteView').classList.add('hidden');
+                document.getElementById('groupView').classList.remove('hidden');
+                document.getElementById('tabGroup').classList.add('bg-indigo-600', 'text-white', 'shadow-md');
+                document.getElementById('tabGroup').classList.remove('text-slate-500', 'hover:bg-slate-100');
+                document.getElementById('tabRoulette').classList.remove('bg-indigo-600', 'text-white', 'shadow-md');
+                document.getElementById('tabRoulette').classList.add('text-slate-500', 'hover:bg-slate-100');
+            }
+        }
+
+        function toggleFullScreen() {
+            state.isFullScreen = !state.isFullScreen;
+            if (state.isFullScreen) {
+                document.body.classList.add('fullscreen-mode');
+            } else {
+                document.body.classList.remove('fullscreen-mode');
+            }
+            // キャンバスサイズ再計算のため少し待ってから描画
+            setTimeout(drawRoulette, 100);
+        }
+
+        /* * 紙吹雪 (Confetti) - 軽量簡易実装
+         */
+        let confettiCtx;
+        let confettiParticles = [];
+        
+        function setupConfetti() {
+            confettiCtx = els.confetti.getContext('2d');
+            resizeConfetti();
+            window.addEventListener('resize', resizeConfetti);
+            requestAnimationFrame(updateConfetti);
+        }
+
+        function resizeConfetti() {
+            els.confetti.width = window.innerWidth;
+            els.confetti.height = window.innerHeight;
+        }
+
+        function fireConfetti(opts = {}) {
+            const count = opts.particleCount || 150;
+            const x = opts.origin?.x !== undefined ? opts.origin.x * window.innerWidth : window.innerWidth / 2;
+            const y = opts.origin?.y !== undefined ? opts.origin.y * window.innerHeight : window.innerHeight / 2;
+
+            for (let i = 0; i < count; i++) {
+                confettiParticles.push({
+                    x: x,
+                    y: y,
+                    r: Math.random() * 6 + 2,
+                    dx: (Math.random() - 0.5) * (Math.random() * 20),
+                    dy: (Math.random() - 0.5) * (Math.random() * 20),
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    tilt: Math.random() * 10,
+                    tiltAngle: Math.random() * 10,
+                    tiltAngleIncremental: (Math.random() * 0.07) + 0.05,
+                    life: 100
+                });
+            }
+        }
+
+        function updateConfetti() {
+            confettiCtx.clearRect(0, 0, els.confetti.width, els.confetti.height);
+            
+            confettiParticles = confettiParticles.filter(p => p.life > 0);
+            
+            confettiParticles.forEach(p => {
+                p.tiltAngle += p.tiltAngleIncremental;
+                p.y += (Math.cos(p.tiltAngle) + 1 + p.r / 2) / 2;
+                p.x += Math.sin(p.tiltAngle) * 2;
+                p.x += p.dx * 0.5; // slow down horiz
+                p.y += p.dy * 0.5 + 2; // gravity
+                p.life -= 1;
+                
+                confettiCtx.beginPath();
+                confettiCtx.lineWidth = p.r / 2;
+                confettiCtx.strokeStyle = p.color;
+                confettiCtx.moveTo(p.x + p.tilt + p.r / 4, p.y);
+                confettiCtx.lineTo(p.x + p.tilt, p.y + p.tilt + p.r / 4);
+                confettiCtx.stroke();
+            });
+
+            requestAnimationFrame(updateConfetti);
+        }
+
+    </script>
+</body>
+</html>
